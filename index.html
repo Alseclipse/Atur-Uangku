@@ -49,10 +49,11 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
 <main>
 <header>
   <h1>Keuangan Bulanan</h1>
-  <input type="month" id="bulan" aria-label="Pilih bulan">
+  <input type="month" id="bulan" aria-label="Pilih periode (bulan mulai gajian)" title="Bulan saat periode dimulai tanggal 16">
 </header>
 
-<div class="sisa" id="sisa"></div>
+<div class="mute" id="rentang" style="margin-top:18px"></div>
+<div class="sisa" id="sisa" style="margin-top:6px"></div>
 <div class="mute" id="ringkas"></div>
 <div class="bar" id="bar"></div>
 <div class="mute" id="harian"></div>
@@ -105,19 +106,23 @@ function load(){
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
-let bulan=today().slice(0,7);
+const PAYDAY=16; // ganti angka ini kalau tanggal gajian berubah
+function periodOf(ds){let [y,m,d]=ds.split("-").map(Number);if(d<PAYDAY){m--;if(m<1){m=12;y--}}return y+"-"+String(m).padStart(2,"0")}
+let bulan=periodOf(today());
 let konfirm=false;
 
 function render(){
-  const its=S.items.filter(i=>i.d.slice(0,7)===bulan).sort((a,b)=>b.d.localeCompare(a.d)||b.id-a.id);
+  const its=S.items.filter(i=>periodOf(i.d)===bulan).sort((a,b)=>b.d.localeCompare(a.d)||b.id-a.id);
   const tot=its.reduce((s,i)=>s+i.a,0), sisa=S.income-tot;
   const sEl=$("sisa");sEl.textContent=rp(sisa);sEl.classList.toggle("neg",sisa<0);
   $("ringkas").textContent="sisa dari gaji "+rp(S.income)+", terpakai "+rp(tot)+" ("+Math.round(tot/S.income*100)+"%)";
   const per={};CATS.forEach(c=>per[c[0]]=0);its.forEach(i=>per[i.c]=(per[i.c]||0)+i.a);
   $("bar").innerHTML=CATS.map(c=>per[c[0]]>0?'<i title="'+c[0]+'" style="width:'+Math.min(per[c[0]]/S.income*100,100)+'%;background:'+c[2]+'"></i>':"").join("");
-  const now=new Date(),cur=bulan===today().slice(0,7);
-  if(cur){const dim=new Date(now.getFullYear(),now.getMonth()+1,0).getDate(),left=dim-now.getDate()+1;
-    $("harian").textContent=sisa>0?"Jatah harian sampai akhir bulan: "+rp(sisa/left)+" ("+left+" hari lagi)":"Sisa uang habis, tahan dulu pengeluaran bulan ini.";
+  const MN=["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
+  const [py,pm]=bulan.split("-").map(Number),st=new Date(py,pm-1,PAYDAY),en=new Date(py,pm,PAYDAY-1);
+  $("rentang").textContent="Periode gajian: "+st.getDate()+" "+MN[st.getMonth()]+" "+st.getFullYear()+" - "+en.getDate()+" "+MN[en.getMonth()]+" "+en.getFullYear();
+  if(bulan===periodOf(today())){const t=new Date(),left=Math.round((en-new Date(t.getFullYear(),t.getMonth(),t.getDate()))/864e5)+1;
+    $("harian").textContent=sisa>0?"Jatah harian sampai gajian berikutnya: "+rp(sisa/left)+" ("+left+" hari lagi)":"Sisa uang habis, tahan dulu pengeluaran sampai gajian.";
   }else $("harian").textContent="";
   $("cats").innerHTML=CATS.map(c=>{
     const n=c[0],sp=per[n],b=S.budgets[n]||0,p=b?sp/b*100:(sp?100:0),over=sp>b;
@@ -128,7 +133,7 @@ function render(){
   }).join("");
   const tb=Object.values(S.budgets).reduce((s,v)=>s+v,0),d=S.income-tb;
   $("selisih").innerHTML="Total anggaran "+rp(tb)+(d===0?", pas dengan gaji.":d>0?', masih ada <b>'+rp(d)+"</b> yang belum dialokasikan.":', <span class="warn">melebihi gaji '+rp(-d)+".</span>");
-  $("list").innerHTML=its.length?its.map(i=>'<div class="tx"><div>'+esc(i.n||i.c)+'<small>'+i.c+" · "+i.d.split("-").reverse().join("/")+'</small></div><div>'+rp(i.a)+' <button class="x" data-del="'+i.id+'" aria-label="Hapus">×</button></div></div>').join(""):'<div class="mute">Belum ada catatan bulan ini. Tambahkan pengeluaran pertama di atas.</div>';
+  $("list").innerHTML=its.length?its.map(i=>'<div class="tx"><div>'+esc(i.n||i.c)+'<small>'+i.c+" · "+i.d.split("-").reverse().join("/")+'</small></div><div>'+rp(i.a)+' <button class="x" data-del="'+i.id+'" aria-label="Hapus">×</button></div></div>').join(""):'<div class="mute">Belum ada catatan di periode ini. Tambahkan pengeluaran pertama di atas.</div>';
   $("rnote").textContent=konfirm?"Klik lagi untuk menghapus semua catatan dan anggaran. Tidak bisa dibatalkan.":"";
   $("reset").textContent=konfirm?"Ya, hapus semua":"Hapus semua data";
 }
@@ -144,7 +149,7 @@ $("tambah").onclick=()=>{
   $("err").textContent="";
   S.items.push({id:Date.now(),d,c:$("kat").value,n:$("nama").value.trim(),a});
   save();$("nama").value="";$("jml").value="";
-  bulan=d.slice(0,7);$("bulan").value=bulan;render();
+  bulan=periodOf(d);$("bulan").value=bulan;render();
 };
 $("jml").addEventListener("keydown",e=>{if(e.key==="Enter")$("tambah").click()});
 $("list").onclick=e=>{const id=e.target.dataset.del;if(id){S.items=S.items.filter(i=>String(i.id)!==id);save();render()}};
