@@ -72,6 +72,20 @@ input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid 
   <div class="note warn" id="err"></div>
 </div>
 
+<h2>Pemasukan tambahan</h2>
+<div class="box">
+  <div class="row">
+    <input id="inama" placeholder="Dari mana? (mis. freelance, bonus)" aria-label="Sumber pemasukan">
+    <input id="ijml" inputmode="numeric" placeholder="Jumlah (Rp)" aria-label="Jumlah pemasukan">
+  </div>
+  <div class="row" style="margin-top:8px">
+    <input type="date" id="itgl" aria-label="Tanggal pemasukan">
+    <button class="btn" id="itambah">Tambah</button>
+  </div>
+  <div class="note warn" id="ierr"></div>
+  <div id="inlist" style="margin-top:6px"></div>
+</div>
+
 <h2>Anggaran per kategori</h2>
 <div class="box" id="cats"></div>
 <div class="note" id="selisih"></div>
@@ -103,6 +117,7 @@ let S;
 function load(){
   try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
   if(!S||!S.items)S={income:3100000,budgets:Object.fromEntries(CATS.map(c=>[c[0],c[1]])),items:[]};
+  if(!S.incomes)S.incomes=[];
 }
 function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
 const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0")};
@@ -113,11 +128,13 @@ let konfirm=false;
 
 function render(){
   const its=S.items.filter(i=>periodOf(i.d)===bulan).sort((a,b)=>b.d.localeCompare(a.d)||b.id-a.id);
-  const tot=its.reduce((s,i)=>s+i.a,0), sisa=S.income-tot;
+  const ins=S.incomes.filter(i=>periodOf(i.d)===bulan).sort((a,b)=>b.d.localeCompare(a.d)||b.id-a.id);
+  const extra=ins.reduce((s,i)=>s+i.a,0), inc=S.income+extra;
+  const tot=its.reduce((s,i)=>s+i.a,0), sisa=inc-tot;
   const sEl=$("sisa");sEl.textContent=rp(sisa);sEl.classList.toggle("neg",sisa<0);
-  $("ringkas").textContent="sisa dari gaji "+rp(S.income)+", terpakai "+rp(tot)+" ("+Math.round(tot/S.income*100)+"%)";
+  $("ringkas").textContent="sisa dari pemasukan "+rp(inc)+(extra?" (gaji + "+rp(extra)+" tambahan)":"")+", terpakai "+rp(tot)+" ("+Math.round(tot/inc*100)+"%)";
   const per={};CATS.forEach(c=>per[c[0]]=0);its.forEach(i=>per[i.c]=(per[i.c]||0)+i.a);
-  $("bar").innerHTML=CATS.map(c=>per[c[0]]>0?'<i title="'+c[0]+'" style="width:'+Math.min(per[c[0]]/S.income*100,100)+'%;background:'+c[2]+'"></i>':"").join("");
+  $("bar").innerHTML=CATS.map(c=>per[c[0]]>0?'<i title="'+c[0]+'" style="width:'+Math.min(per[c[0]]/inc*100,100)+'%;background:'+c[2]+'"></i>':"").join("");
   const MN=["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
   const [py,pm]=bulan.split("-").map(Number),st=new Date(py,pm-1,PAYDAY),en=new Date(py,pm,PAYDAY-1);
   $("rentang").textContent="Periode gajian: "+st.getDate()+" "+MN[st.getMonth()]+" "+st.getFullYear()+" - "+en.getDate()+" "+MN[en.getMonth()]+" "+en.getFullYear();
@@ -134,6 +151,7 @@ function render(){
   const tb=Object.values(S.budgets).reduce((s,v)=>s+v,0),d=S.income-tb;
   $("selisih").innerHTML="Total anggaran "+rp(tb)+(d===0?", pas dengan gaji.":d>0?', masih ada <b>'+rp(d)+"</b> yang belum dialokasikan.":', <span class="warn">melebihi gaji '+rp(-d)+".</span>");
   $("list").innerHTML=its.length?its.map(i=>'<div class="tx"><div>'+esc(i.n||i.c)+'<small>'+i.c+" · "+i.d.split("-").reverse().join("/")+'</small></div><div>'+rp(i.a)+' <button class="x" data-del="'+i.id+'" aria-label="Hapus">×</button></div></div>').join(""):'<div class="mute">Belum ada catatan di periode ini. Tambahkan pengeluaran pertama di atas.</div>';
+  $("inlist").innerHTML=ins.length?ins.map(i=>'<div class="tx"><div>'+esc(i.n||"Pemasukan")+'<small>'+i.d.split("-").reverse().join("/")+'</small></div><div style="color:var(--acc)">+'+rp(i.a)+' <button class="x" data-delin="'+i.id+'" aria-label="Hapus">×</button></div></div>').join(""):'<div class="mute">Belum ada pemasukan tambahan di periode ini.</div>';
   $("rnote").textContent=konfirm?"Klik lagi untuk menghapus semua catatan dan anggaran. Tidak bisa dibatalkan.":"";
   $("reset").textContent=konfirm?"Ya, hapus semua":"Hapus semua data";
 }
@@ -151,6 +169,17 @@ $("tambah").onclick=()=>{
   save();$("nama").value="";$("jml").value="";
   bulan=periodOf(d);$("bulan").value=bulan;render();
 };
+$("itgl").value=today();
+$("itambah").onclick=()=>{
+  const a=num($("ijml").value),d=$("itgl").value;
+  if(!a){$("ierr").textContent="Isi jumlah pemasukan dulu.";return}
+  if(!d){$("ierr").textContent="Pilih tanggalnya.";return}
+  $("ierr").textContent="";
+  S.incomes.push({id:Date.now(),d,n:$("inama").value.trim(),a});
+  save();$("inama").value="";$("ijml").value="";
+  bulan=periodOf(d);$("bulan").value=bulan;render();
+};
+$("inlist").onclick=e=>{const id=e.target.dataset.delin;if(id){S.incomes=S.incomes.filter(i=>String(i.id)!==id);save();render()}};
 $("jml").addEventListener("keydown",e=>{if(e.key==="Enter")$("tambah").click()});
 $("list").onclick=e=>{const id=e.target.dataset.del;if(id){S.items=S.items.filter(i=>String(i.id)!==id);save();render()}};
 $("cats").onchange=e=>{const k=e.target.dataset.k;if(k){S.budgets[k]=num(e.target.value);save();render()}};
